@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="az">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Vision | EMNIST Pro</title>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600&display=swap" rel="stylesheet">
+    <style>
+        :root { --primary: #4f46e5; --bg: #f1f5f9; --card: #ffffff; --accent: #e2e8f0; }
+        body { font-family: 'Outfit', sans-serif; background-color: var(--bg); margin: 0; display: flex; align-items: center; justify-content: center; min-height: 100vh; }
+        .main-card { background: var(--card); padding: 30px; border-radius: 32px; box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.1); width: 100%; max-width: 450px; text-align: center; }
+
+        .canvas-area { background: #ffffff; border-radius: 24px; padding: 15px; display: inline-block; box-shadow: inset 6px 6px 12px #f1f5f9, inset -6px -6px 12px #ffffff; border: 2px solid var(--accent); margin-bottom: 20px; }
+        #canvas { background: white; border-radius: 12px; display: block; cursor: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 24 24' fill='none' stroke='%234f46e5' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z'></path></svg>") 0 24, crosshair; }
+
+        .button-group { display: flex; gap: 12px; justify-content: center; margin-bottom: 25px; }
+        button { padding: 12px 28px; border-radius: 14px; border: none; font-family: inherit; font-weight: 600; cursor: pointer; transition: 0.2s; }
+        .btn-main { background: var(--primary); color: white; }
+        .btn-secondary { background: #f8fafc; color: #64748b; border: 1px solid var(--accent); }
+
+        .result-box { background: #f8fafc; border-radius: 20px; padding: 20px; border: 1px solid var(--accent); margin-bottom: 20px; }
+        .result-char { font-size: 3.5rem; font-weight: 600; color: var(--primary); line-height: 1; }
+        .result-name { font-weight: 600; color: #64748b; margin: 5px 0 10px; }
+
+        /* Top 3 Vizuallaşdırma */
+        .top3-list { text-align: left; margin-top: 15px; border-top: 1px solid var(--accent); padding-top: 15px; }
+        .top3-item { margin-bottom: 10px; }
+        .top3-info { display: flex; justify-content: space-between; font-size: 0.85rem; margin-bottom: 4px; }
+        .bar-bg { background: #e2e8f0; height: 8px; border-radius: 4px; overflow: hidden; }
+        .bar-fill { background: var(--primary); height: 100%; transition: width 0.5s ease-out; }
+
+        .spinner { display: none; width: 20px; height: 20px; border: 3px solid rgba(255,255,255,0.3); border-top: 3px solid white; border-radius: 50%; animation: spin 0.8s linear infinite; }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+    </style>
+</head>
+<body>
+
+<div class="main-card">
+    <h1>EMNIST Vision Pro</h1>
+    <p>Simvolu çəkin və AI-ın necə düşündüyünü görün</p>
+
+    <div class="canvas-area">
+        <canvas id="canvas" width="280" height="280"></canvas>
+    </div>
+
+    <div class="button-group">
+        <button class="btn-secondary" onclick="clearCanvas()">Təmizlə</button>
+        <button class="btn-main" onclick="predict()" id="predictBtn">
+            <span id="btnText">Tanı</span>
+            <div class="spinner" id="btnSpinner"></div>
+        </button>
+    </div>
+
+    <div class="result-box">
+        <div class="result-char" id="resChar">?</div>
+        <div class="result-name" id="resName">Yazı gözlənilir...</div>
+
+        <div class="top3-list" id="top3Container">
+            </div>
+    </div>
+</div>
+
+<script>
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+    let isDrawing = false;
+
+    function clearCanvas() {
+        ctx.fillStyle = "white";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        document.getElementById('resChar').innerText = "?";
+        document.getElementById('resName').innerText = "Yazı gözlənilir...";
+        document.getElementById('top3Container').innerHTML = "";
+    }
+    clearCanvas();
+
+    canvas.addEventListener('mousedown', () => isDrawing = true);
+    canvas.addEventListener('mouseup', () => { isDrawing = false; ctx.beginPath(); });
+    canvas.addEventListener('mousemove', (e) => {
+        if (!isDrawing) return;
+        const rect = canvas.getBoundingClientRect();
+        ctx.lineWidth = 20;
+        ctx.lineCap = "round";
+        ctx.strokeStyle = "black";
+        ctx.lineTo(e.clientX - rect.left, e.clientY - rect.top);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(e.clientX - rect.left, e.clientY - rect.top);
+    });
+
+    async function predict() {
+        const btnText = document.getElementById('btnText');
+        const spinner = document.getElementById('btnSpinner');
+        btnText.style.display = 'none';
+        spinner.style.display = 'block';
+
+        canvas.toBlob(async (blob) => {
+            const formData = new FormData();
+            formData.append('file', blob, 'char.png');
+
+            try {
+                const response = await fetch('/predict', { method: 'POST', body: formData });
+                const data = await response.json();
+
+                // Əsas nəticə
+                document.getElementById('resChar').innerText = data.result;
+                document.getElementById('resName').innerText = `(${data.name})`;
+
+                // Top 3 vizuallaşdırma
+                let top3Html = '<div style="font-size: 0.75rem; color: #94a3b8; margin-bottom: 10px; text-transform: uppercase;">Ehtimallar:</div>';
+                data.top_3.forEach(item => {
+                    top3Html += `
+                        <div class="top3-item">
+                            <div class="top3-info">
+                                <span>${item.char} (${item.name})</span>
+                                <span>${item.prob}</span>
+                            </div>
+                            <div class="bar-bg">
+                                <div class="bar-fill" style="width: ${item.prob}"></div>
+                            </div>
+                        </div>`;
+                });
+                document.getElementById('top3Container').innerHTML = top3Html;
+
+            } catch (err) {
+                console.error("Xəta:", err);
+            } finally {
+                btnText.style.display = 'block';
+                spinner.style.display = 'none';
+            }
+        });
+    }
+</script>
+
+</body>
+</html>

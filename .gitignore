@@ -1,0 +1,5 @@
+.venv/
+__pycache__/
+check_input.png
+.idea/
+*.pyc
